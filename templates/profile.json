@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "app": "MyApp",
+  "platform": "macos",
+  "artifact": "build/MyApp.app",
+  "limits": { "rounds": 6, "hours": 12 },
+  "locked_paths": ["VERIFICATION.md", "tests"],
+  "test_data": "qa-scratch/"
+}

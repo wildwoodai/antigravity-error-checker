@@ -1,0 +1,112 @@
+NOTICE — Attribution, Research Foundations & Third-Party Credits
+================================================================
+
+Antigravity Error Checker
+Copyright (c) 2026 Wildwood AI
+Licensed under the MIT License (see LICENSE).
+
+This project is an independent open-source Google Antigravity skill and
+deterministic verification engine. It is NOT affiliated with, endorsed by, or
+sponsored by any of the organizations, researchers, or projects credited below.
+All trademarks and copyrights belong to their respective owners.
+
+--------------------------------------------------------------------------------
+1. Agentic Verification, Anti-Self-Grading & Patch Auditing Foundations
+--------------------------------------------------------------------------------
+
+* Anthropic — "Building Effective Agents" (Evaluator–Optimizer workflows,
+  generator–verifier separation, fresh-context evaluation) and property-based
+  testing legitimacy rubric design (3-axis, 15-point scoring across property
+  fidelity, input realism, and bug severity to filter vacuous or unrealistic
+  PBT findings).
+  https://www.anthropic.com/research/building-effective-agents
+
+* Cursor — Bugbot and "Closing the Loop" agentic verification engineering
+  practices (artifact-backed proof-of-work, Fail-to-Pass pre-fix verification,
+  and deterministic guardrails against self-rationalized pass claims).
+  https://cursor.com/blog
+
+* Meta Engineering — Automated Compliance Hardening (ACH) mutation-testing
+  methodology (verifying via planted diff-scoped mutants that automated tests
+  genuinely catch regressions rather than passing vacuously).
+  https://engineering.fb.com/
+
+* Test-Driven Agentic Development (TDAD) & Regression Test Selection (RTS) —
+  Static change-to-test impact mapping (`impact-map`) to scope verification to
+  affected paths and partition disjoint write sets for safe parallel repair.
+
+* Tabu Search & Conflict-Graph Oscillation Control — Canonical normalized diff
+  hashing (`REPEAT_BLOCKED`), Falsified-Hypothesis Cards stripped of raw failed
+  edits to eliminate anchoring bias on fresh-start resets, global failure-set
+  state hashing (`S_t`), and directed regression coupling graphs (`G_conflict`).
+
+--------------------------------------------------------------------------------
+2. Formal State-Machine Model Checking & Property-Based Testing
+--------------------------------------------------------------------------------
+
+* Leslie Lamport & The TLA+ Foundation — TLA+ and PlusCal temporal logic
+  specification languages for modeling concurrent, asynchronous, and crash-prone
+  systems.
+  https://lamport.azurewebsites.net/tla/tla.html
+
+* Matt Carey — `everystate` (Rust / WebAssembly TLA+ & PlusCal model checker and
+  `everystate conform` execution-trace conformance verifier). Error Checker
+  integrates with `everystate` externally as an optional CLI/WASM verification
+  engine; `everystate` is NOT bundled in this repository.
+  https://github.com/mattzcarey/everystate
+
+* Datadog Labs — `ephyra` (coverage-guided agentic property-based testing
+  methodology and Rust PBT tooling). Error Checker adopts and integrates with
+  Ephyra-style coverage hill-climbing and shadow-model generators; `ephyra` is
+  NOT bundled in this repository.
+  https://github.com/datadog-labs/ephyra
+
+* Additional external PBT & verification ecosystems supported by playbooks:
+  - Hypothesis (Python): https://hypothesis.readthedocs.io/
+  - fast-check (TypeScript/JavaScript): https://fast-check.dev/
+
+--------------------------------------------------------------------------------
+3. Temporal Video Analysis, Computed-DOM & Color/Accessibility Standards
+--------------------------------------------------------------------------------
+
+* Google DeepMind — Multimodal video understanding research highlighting the
+  blind spots of low-rate (e.g., 1 fps) frame subsampling on short visual
+  transients, informing Error Checker's opt-in 100% deterministic 30–60 fps
+  frame scan and timestamped 3-up contact-sheet review workflow.
+
+* FFmpeg — Cross-platform video decoding, VFR PTS timestamp inspection, and
+  contact-sheet generation invoked externally by the opt-in temporal detector.
+  https://ffmpeg.org/
+
+* Microsoft Playwright & Chrome DevTools Protocol (CDP) — Headless browser
+  automation, real input dispatch, computed-DOM measurement, font/layout
+  telemetry, and multi-tab fault replay.
+  https://playwright.dev/
+  https://chromedevtools.github.io/devtools-protocol/
+
+* Argos CI & BackstopJS — Visual regression auditing concepts informing `2x`
+  `1:1` zoomed component crop comparisons (`r0_baseline_*` vs `r<N>_after_*`)
+  and anti-drift inspection.
+  https://argos-ci.com/
+  https://github.com/garris/BackstopJS
+
+* W3C Design Tokens Community Group (DTCG 2025.10), W3C WCAG 2.1 Contrast
+  Guidelines, CIE (CIEDE2000 / CIE XYZ D65), and Björn Ottosson (OKLab) —
+  Standards and perceptual color math implemented in `scripts/gate/ui/colors.mjs`.
+  https://tr.designtokens.org/format/
+  https://www.w3.org/TR/WCAG21/
+  https://bottosson.github.io/posts/oklab/
+
+--------------------------------------------------------------------------------
+4. Platform Toolchains & Runtimes
+--------------------------------------------------------------------------------
+
+* Apple Inc. — macOS Accessibility (`AXUIElement`), `CGEvent`, ScreenCaptureKit,
+  AVFoundation, Display-P3 ICC color management, Xcode `simctl`, and XCUITest.
+
+* Microsoft Corporation — Windows UI Automation (UIA3 `CUIAutomation8`), DWM
+  (`DWMWA_EXTENDED_FRAME_BOUNDS`), Per-Monitor-V2 DPI, `winapp` CLI, and
+  FlaUI (https://github.com/FlaUI/FlaUI).
+
+* Node.js & Python — Zero-dependency runtime foundation (Node.js 18+ built-ins
+  and Python 3 standard library).

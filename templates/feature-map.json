@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "rows": [
+    {
+      "id": "F-1",
+      "area": "Core Workflow",
+      "start": "Application starts cleanly from a fresh session",
+      "trigger": "Open the primary workspace or invoke the primary command/endpoint",
+      "expected": "Primary view or response renders cleanly with zero crashes, console/stderr errors, or unexpected dialogs",
+      "source": "spec",
+      "source_ref": "README / core flow",
+      "assert": [
+        { "channel": "tree", "target": "primary-view", "property": "visible", "op": "equals", "value": true }
+      ]
+    },
+    {
+      "id": "F-2",
+      "area": "Persistence",
+      "start": "Primary workspace is loaded with sample test data",
+      "trigger": "Create or update an item, save, and reload or relaunch",
+      "expected": "The saved change persists accurately after reload with no data loss or duplicate records",
+      "source": "spec",
+      "source_ref": "Persistence invariant"
+    }
+  ]
+}

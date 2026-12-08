@@ -1,0 +1,45 @@
+export {
+  DEFAULT_LOCKED_PREFIXES,
+  CODE_ONLY_EXCUSE_PATTERNS,
+  normalizePath,
+  isTestFilePath,
+  isLockedPath,
+  parseUnifiedDiff,
+  computeNormalizedDiffHash,
+  evaluateDiffRules,
+  checkCompletionClaim,
+  auditPatch,
+} from './patch-audit.mjs';
+
+export {
+  buildDependencyGraph,
+  transitiveDependents,
+  selectImpactedChecks,
+  partitionDisjointCauses,
+} from './impact-map.mjs';
+
+export {
+  TRIES_BEFORE_RESTART,
+  MAX_ATTEMPTS_PER_CAUSE,
+  DEFAULT_MAX_ROUNDS,
+  DEFAULT_MAX_HOURS,
+  LOOP_EXITS,
+  ESCALATION_CLASSES,
+  ESCAPE_CLASSES,
+  buildFalsifiedHypothesisCard,
+  evaluateAttemptPolicy,
+  buildParkedRecord,
+  computeFailureSetHash,
+  detectStateCycle,
+  checkTabuPatch,
+  analyzeConflictGraph,
+  validateF2pProof,
+  exportPatch,
+  verifyPatchSha256,
+  applyPatch,
+  revertPatch,
+  archiveRejectedPatch,
+  classifyEscape,
+  buildEscapeArtifact,
+  evaluateLoopExit,
+} from './loop-control.mjs';

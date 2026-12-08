@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "note": "Continuous 60fps temporal video auditing is OPT-IN for video players, editors, canvas/3D apps, games, and heavy-animation surfaces. Standard web/SaaS, desktop productivity/CRUD, mobile utility, and backend/CLI apps keep cases empty ([]) and verify real interactive workflows in feature-map.json, UI adherence in design-contract.json, and concurrency/state invariants in VERIFICATION.md. For media/video/canvas apps, copy presets/media-video-real-world.json.",
+  "audit": { "min_fps": 50, "min_duration_sec": 20, "min_sentinel_hz": 20, "trials": 1, "roi": null },
+  "media": [],
+  "cases": [],
+  "known_bad": [],
+  "known_good": []
+}

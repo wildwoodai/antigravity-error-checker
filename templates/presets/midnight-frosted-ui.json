@@ -1,0 +1,287 @@
+{
+  "schema_version": 2,
+  "name": "midnight-frosted-ui",
+  "description": "Midnight Navy Frosted Glassmorphism design system preset enforcing three-layer material boundaries, concentric & capsule-in-capsule corner parity, bilateral symmetry, uniform control rows, and WCAG AA contrast.",
+  "tolerances": {
+    "colour": 2,
+    "near_colour": 5,
+    "colour_oklab": 0.035,
+    "alpha": 0.02,
+    "length": 1,
+    "font_size": 0.5,
+    "opacity": 0.02,
+    "symmetry": 2,
+    "concentric": 1,
+    "uniform_height": 2,
+    "row_height": 4,
+    "grid": 0.5
+  },
+  "variants": [
+    { "id": "desktop", "theme": "midnight-frosted", "window": "1440x900", "background": "#051122", "touch": false },
+    { "id": "narrow", "theme": "midnight-frosted", "window": "900x900", "background": "#051122", "touch": false },
+    { "id": "mobile", "theme": "midnight-frosted", "window": "390x844", "background": "#051122", "touch": true }
+  ],
+  "screens": [
+    { "id": "home", "open": "Open the primary workspace view", "variants": ["desktop", "narrow", "mobile"] }
+  ],
+  "tokens": [
+    {
+      "id": "stage.navy.deep",
+      "kind": "colour",
+      "value": "#051122",
+      "group": "stage-surface",
+      "code": ["--mf-stage-deep"]
+    },
+    {
+      "id": "stage.navy.mid",
+      "kind": "colour",
+      "value": "#091D38",
+      "group": "stage-surface",
+      "code": ["--mf-stage-mid"]
+    },
+    {
+      "id": "chrome.alabaster.frosted",
+      "kind": "colour",
+      "value": "rgba(247, 250, 254, 0.80)",
+      "group": "chrome-surface",
+      "code": ["--mf-chrome-alabaster"]
+    },
+    {
+      "id": "chrome.navy.smoked",
+      "kind": "colour",
+      "value": "rgba(10, 27, 54, 0.88)",
+      "group": "chrome-surface",
+      "code": ["--mf-chrome-smoked"]
+    },
+    {
+      "id": "surface.workarea.solid",
+      "kind": "colour",
+      "value": "#FFFFFF",
+      "group": "workarea-surface",
+      "code": ["--mf-surface-card"]
+    },
+    {
+      "id": "border.hairline",
+      "kind": "colour",
+      "value": "#E2EAF3",
+      "group": "border-colour",
+      "code": ["--mf-border-hairline"]
+    },
+    {
+      "id": "cta.royal.primary",
+      "kind": "colour",
+      "value": "#1F5698",
+      "group": "cta-fill",
+      "code": ["--mf-cta-primary"]
+    },
+    {
+      "id": "cta.royal.deep",
+      "kind": "colour",
+      "value": "#153D72",
+      "group": "cta-fill",
+      "code": ["--mf-cta-deep"]
+    },
+    {
+      "id": "ink.primary",
+      "kind": "colour",
+      "value": "#0D1B2A",
+      "group": "ink",
+      "code": ["--mf-ink-primary"]
+    },
+    {
+      "id": "ink.muted",
+      "kind": "colour",
+      "value": "#4A5D75",
+      "group": "ink",
+      "code": ["--mf-ink-muted"]
+    },
+    {
+      "id": "ink.on.dark",
+      "kind": "colour",
+      "value": "#FFFFFF",
+      "group": "ink",
+      "code": ["--mf-ink-on-dark"]
+    },
+    {
+      "id": "radius.shell",
+      "kind": "length",
+      "value": 14,
+      "group": "radius-arch",
+      "code": ["--mf-radius-shell"]
+    },
+    {
+      "id": "radius.card",
+      "kind": "length",
+      "value": 10,
+      "group": "radius-arch",
+      "code": ["--mf-radius-card"]
+    },
+    {
+      "id": "radius.control",
+      "kind": "length",
+      "value": 8,
+      "group": "radius-arch",
+      "code": ["--mf-radius-control"]
+    },
+    {
+      "id": "radius.chip",
+      "kind": "length",
+      "value": 7,
+      "group": "radius-arch",
+      "code": ["--mf-radius-chip"]
+    },
+    {
+      "id": "radius.thumbnail",
+      "kind": "length",
+      "value": 5,
+      "group": "radius-arch",
+      "code": ["--mf-radius-thumb"]
+    },
+    {
+      "id": "radius.capsule",
+      "kind": "length",
+      "value": 9999,
+      "group": "radius-capsule",
+      "code": ["--mf-radius-capsule"]
+    },
+    {
+      "id": "border.paper",
+      "kind": "length",
+      "value": 1,
+      "group": "border-width",
+      "code": ["--mf-border-width"]
+    },
+    {
+      "id": "height.toolbar",
+      "kind": "length",
+      "value": 36,
+      "group": "control-height",
+      "code": ["--mf-height-toolbar"]
+    },
+    {
+      "id": "height.form",
+      "kind": "length",
+      "value": 40,
+      "group": "control-height",
+      "code": ["--mf-height-form"]
+    },
+    {
+      "id": "height.touch",
+      "kind": "length",
+      "value": 44,
+      "group": "control-height",
+      "code": ["--mf-height-touch"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "R-mf-workarea-solid",
+      "select": { "component": ["card", "modal"] },
+      "property": "fill",
+      "expect": { "token": "surface.workarea.solid" },
+      "source": "preset",
+      "source_ref": "midnight-frosted-ui §Three-Layer Material Boundary"
+    },
+    {
+      "id": "R-mf-workarea-border-width",
+      "select": { "component": ["card", "modal", "button", "input"] },
+      "property": "border_width",
+      "expect": { "min": 0, "max": 2 },
+      "source": "preset",
+      "source_ref": "midnight-frosted-ui §Paper-Thin Borders"
+    },
+    {
+      "id": "R-mf-cta-fill",
+      "select": { "component": "primary-cta" },
+      "property": "fill",
+      "expect": { "group": "cta-fill" },
+      "source": "preset",
+      "source_ref": "midnight-frosted-ui §Primary CTA"
+    },
+    {
+      "id": "R-mf-text-contrast",
+      "select": { "role": "text" },
+      "property": "contrast_ratio",
+      "expect": { "min": 4.5 },
+      "source": "preset",
+      "source_ref": "WCAG 2.1 AA"
+    },
+    {
+      "id": "R-mf-no-square-corners",
+      "type": "no_square_corners",
+      "select": { "component": ["shell", "card", "modal", "header", "dock", "button", "input", "pill", "badge", "chip"] },
+      "params": { "min_radius": 4 },
+      "source": "preset"
+    },
+    {
+      "id": "R-mf-concentric-corners",
+      "type": "concentric_radius",
+      "select": {},
+      "tolerance": 1,
+      "params": { "mode": "exact", "enforce_capsule_parity": true },
+      "source": "preset"
+    },
+    {
+      "id": "R-mf-bilateral-padding",
+      "type": "bilateral_padding_symmetry",
+      "select": { "component": ["card", "modal", "panel", "header", "dock", "pill", "button"] },
+      "tolerance": 2,
+      "params": { "axis": "horizontal", "source": "padding" },
+      "source": "preset"
+    },
+    {
+      "id": "R-mf-uniform-controls",
+      "type": "uniform_sibling_heights",
+      "select": { "role": ["button", "textbox"] },
+      "tolerance": 2,
+      "params": { "row_threshold": 10, "check_baseline": true, "baseline_tolerance": 2 },
+      "source": "preset"
+    },
+    {
+      "id": "R-mf-single-line-pills",
+      "type": "centered_single_line_pill",
+      "select": { "component": ["pill", "badge", "chip"] },
+      "tolerance": 2,
+      "params": { "max_lines": 1, "vertical_tolerance": 1.5 },
+      "source": "preset"
+    },
+    {
+      "id": "R-mf-no-overflow",
+      "type": "no_overflow_clipping",
+      "select": {},
+      "tolerance": 1,
+      "params": { "check_overlap": true },
+      "source": "preset"
+    },
+    {
+      "id": "R-mf-mobile-touch-targets",
+      "type": "min_touch_target",
+      "select": { "role": "button", "variant": "mobile" },
+      "params": { "min_width": 44, "min_height": 44 },
+      "source": "preset"
+    },
+    {
+      "id": "R-mf-forbidden-colours",
+      "type": "forbidden_colours",
+      "select": {},
+      "params": {
+        "colours": ["#000000", "#00FFFF", "#39FF14", "#89CFF0", "#FF00FF"],
+        "properties": ["fill", "border_colour"]
+      },
+      "source": "preset"
+    },
+    {
+      "id": "R-mf-grid-rhythm",
+      "type": "grid_spacing_rhythm",
+      "select": { "component": ["card", "panel", "section"] },
+      "tolerance": 0.5,
+      "params": { "grid": 4, "allow": [0, 1, 2], "max_value": 64 },
+      "source": "preset"
+    }
+  ],
+  "source_lint": {
+    "paths": ["src"],
+    "sets": ["css", "web"],
+    "ignore": []
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "note": "Machine-local paths only — keep git-ignored (never commit local.json). Populate media/fixtures only if your project uses opt-in 60fps real-world video auditing.",
+  "media": {},
+  "fixtures": {},
+  "ffmpeg": null
+}

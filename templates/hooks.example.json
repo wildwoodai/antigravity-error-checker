@@ -1,0 +1,27 @@
+{
+  "ec-protect-judging-files": {
+    "enabled": false,
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file|read_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/error-checker-guard.py --mode observe",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "ec-stop-gate": {
+    "enabled": false,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/error-checker-guard.py --mode observe --max-stop-blocks 3",
+        "timeout": 15
+      }
+    ]
+  }
+}

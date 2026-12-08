@@ -1,0 +1,127 @@
+{
+  "schema_version": 2,
+  "tolerances": {
+    "colour": 2,
+    "near_colour": 5,
+    "colour_oklab": 0.035,
+    "alpha": 0.02,
+    "length": 1,
+    "font_size": 0.5,
+    "symmetry": 2,
+    "concentric": 1,
+    "uniform_height": 2,
+    "grid": 0.5
+  },
+  "variants": [
+    { "id": "light", "theme": "light", "background": "#FFFFFF" },
+    { "id": "dark", "theme": "dark", "background": "#1C1C1E" }
+  ],
+  "screens": [
+    { "id": "main", "open": "Launch the app", "variants": ["light", "dark"] },
+    { "id": "settings", "open": "Open Settings from the app menu", "variants": ["light"] }
+  ],
+  "tokens": [
+    {
+      "id": "color.text",
+      "kind": "colour",
+      "value": "#1C1C1E",
+      "values": { "dark": "#FFFFFF" },
+      "group": "text-colour",
+      "code": ["TextBrush", "--color-text"],
+      "defined_in": "src/styles/tokens.css"
+    },
+    {
+      "id": "color.text.dim",
+      "kind": "colour",
+      "value": "#636366",
+      "values": { "dark": "#AEAEB2" },
+      "group": "text-colour",
+      "code": ["DimTextBrush", "--color-text-dim"]
+    },
+    {
+      "id": "color.accent",
+      "kind": "colour",
+      "value": "#0A84FF",
+      "group": "accent",
+      "code": ["AccentBrush", "--color-accent"]
+    },
+    {
+      "id": "space.4",
+      "kind": "length",
+      "value": 16,
+      "group": "spacing",
+      "code": ["--space-4"]
+    },
+    {
+      "id": "radius.control",
+      "kind": "length",
+      "value": 8,
+      "group": "radius",
+      "code": ["--radius-control"]
+    },
+    {
+      "id": "weight.heading",
+      "kind": "number",
+      "value": 600,
+      "code": ["--weight-heading"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "R-text-colour",
+      "select": { "role": "text" },
+      "property": "text_colour",
+      "expect": { "group": "text-colour" },
+      "source": "token-file"
+    },
+    {
+      "id": "R-panel-inset",
+      "select": { "component": "panel" },
+      "property": "inset_left",
+      "expect": { "token": "space.4" },
+      "source": "written-rule",
+      "source_ref": "DESIGN.md"
+    },
+    {
+      "id": "R-heading-weight",
+      "select": { "component": "heading" },
+      "property": "font_weight",
+      "expect": { "token": "weight.heading" },
+      "source": "written-rule"
+    },
+    {
+      "id": "R-button-radius",
+      "select": { "role": "button" },
+      "property": "corner_radius",
+      "expect": { "token": "radius.control" },
+      "source": "rest-of-app"
+    },
+    {
+      "id": "R-text-contrast",
+      "select": { "role": "text" },
+      "property": "contrast_ratio",
+      "expect": { "min": 4.5 },
+      "source": "written-rule",
+      "source_ref": "WCAG 2.1 AA"
+    },
+    {
+      "id": "R-padding-symmetry",
+      "type": "bilateral_padding_symmetry",
+      "select": { "component": ["panel", "card"] },
+      "tolerance": 2,
+      "source": "written-rule"
+    },
+    {
+      "id": "R-no-overflow",
+      "type": "no_overflow_clipping",
+      "select": {},
+      "tolerance": 1,
+      "source": "written-rule"
+    }
+  ],
+  "source_lint": {
+    "paths": ["src"],
+    "sets": ["css", "web"],
+    "ignore": []
+  }
+}

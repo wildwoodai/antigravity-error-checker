@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "note": "Optional 60fps temporal video preset for video players, editors, canvas/3D apps, and animation-heavy apps. Copy to .qa/master-qa-loop/real-world.json and populate real clip SHA-256 digests + local paths in git-ignored local.json.",
+  "audit": { "min_fps": 50, "min_duration_sec": 20, "min_sentinel_hz": 20, "trials": 1, "roi": null },
+  "media": [
+    { "id": "synthetic-frame-counter", "sha256": "<sha256 of the file>", "note": "Synthetic motion clip where every frame displays its frame number" },
+    { "id": "sample-high-fps-hdr", "sha256": "<sha256 of the file>", "note": "Real high-framerate / HDR test asset representative of user media" },
+    { "id": "sample-vertical-sdr", "sha256": "<sha256 of the file>", "note": "Non-16:9 / portrait SDR test asset" }
+  ],
+  "cases": [
+    {
+      "id": "open-and-watch",
+      "media": "*",
+      "motion": true,
+      "min_duration_sec": 30,
+      "expectations": [
+        "Content renders within 2 seconds of opening the asset and playback or animation starts",
+        "Render surface stays visible for the full run: no white flash, no black hold, no flicker",
+        "Brightness and color remain steady; the surrounding display does not flash or modeset",
+        "Motion is smooth: the frame counter or visual motion never stalls unexpectedly"
+      ]
+    },
+    {
+      "id": "interactive-scrub-and-toggle",
+      "media": ["sample-high-fps-hdr"],
+      "motion": false,
+      "min_duration_sec": 20,
+      "required_gesture_types": ["click", "drag", "hover_dwell"],
+      "expectations": [
+        "Each Play/Pause or state toggle updates cleanly with zero flash or color shift",
+        "Dragging the scrub/timeline control updates the rendered frame smoothly without blackouts",
+        "Hovering controls shows tooltips cleanly without occluding or flickering the viewport"
+      ]
+    },
+    {
+      "id": "switch-asset-same-session",
+      "media": ["sample-vertical-sdr"],
+      "motion": true,
+      "min_duration_sec": 20,
+      "expectations": [
+        "Opening a second asset in the same session replaces the first cleanly with no stale frame or flash"
+      ]
+    }
+  ],
+  "known_bad": [],
+  "known_good": []
+}

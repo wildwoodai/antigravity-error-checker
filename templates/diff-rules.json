@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "rules": [
+    {
+      "id": "DR-001-async-reentrancy",
+      "file_pattern": "\\.(swift|ts|tsx|js|mjs|cs|py|go|rs)$",
+      "line_pattern": "(async\\s+|await\\s+|Task\\s*\\{|DispatchQueue|DispatcherQueue|goroutine|tokio::spawn)",
+      "severity": "warn",
+      "check": "Verify rapid double-trigger and out-of-order response handling cannot corrupt state or double-apply mutations.",
+      "origin_escape_id": null,
+      "last_hit_date": null
+    },
+    {
+      "id": "DR-002-render-surface-lifecycle",
+      "file_pattern": "(Render|Player|Metal|Video|Canvas|SwapChain|DisplayLayer|WebGL).*\\.(swift|mm|cpp|cs|ts|tsx)$",
+      "line_pattern": "(drawable|present|flush|colorSpace|headroom|resize|seek|viewport)",
+      "severity": "warn",
+      "check": "(Video/Canvas/3D apps) Run temporal frame/rendering audit on cold launch, interaction, and resize to rule out flashes, black holds, or stalls.",
+      "origin_escape_id": null,
+      "last_hit_date": null
+    },
+    {
+      "id": "DR-003-design-token-drift",
+      "file_pattern": "(Colors|Theme|Tokens|Styles|Design).*\\.(xaml|css|scss|swift|ts|json)$",
+      "line_pattern": "(#[0-9A-Fa-f]{3,8}|cornerRadius|border-radius|padding|font-weight)",
+      "severity": "warn",
+      "check": "(UI apps) Run UI adherence sweep across theme/viewport variants because shared token edits have wide visual blast radius.",
+      "origin_escape_id": null,
+      "last_hit_date": null
+    },
+    {
+      "id": "DR-004-data-mutation-and-auth",
+      "file_pattern": "(auth|session|billing|payment|storage|db|migration|api|routes|handlers|cli).*\\.(ts|tsx|js|mjs|py|go|rs|swift|cs)$",
+      "line_pattern": "(DELETE|UPDATE|INSERT|commit|writeFile|rename|authorize|token|role|tenant)",
+      "severity": "warn",
+      "check": "Verify authorization boundaries, idempotency on retry, and atomic persistence/rollback under crash or concurrent requests.",
+      "origin_escape_id": null,
+      "last_hit_date": null
+    }
+  ]
+}
