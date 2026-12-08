@@ -33,6 +33,10 @@ MQA="$ENGINE_ROOT/scripts/mqa.mjs"
 3. **Trace Observer, Vacuity & PBT Honesty:** Verify every `INVARIANT` variable is emitted by `ConformObserver`, zero `null`/float values are emitted, negative/incident traces fail `everystate conform`, PBT harnesses execute `>= 50` examples with `<= 30%` discard rate, and zero invariants were weakened.
 4. **Dedicated Security Invariant Layer (Blocking in `Deep` Mode):** Audit stale-session authz bypass, cross-tenant/cross-tab leakage, token/idempotency replay, unsafe deserialization, and desktop path traversal.
 5. **Diff Scope & Bug-Class Discipline:** Separate `PR-introduced` from `Pre-existing` findings and group by bug class.
+6. **Anti-Endless-Loop & Architectural Convergence Discipline:**
+   - **Never drive an unbounded red-team loop.** Respect the session round cap (`maxRounds`, default `3`, hard ceiling `6` unless the user explicitly grants more rounds).
+   - **No Static-Parser Whack-a-Mole:** When auditing static regex/lexer/shell-parser heuristics that sit in front of an authoritative boundary (OS sandbox, hardware signing, compiler/kernel replay), if the *same* unbounded-grammar bug class re-opens on round `>= 2`, **stop** filing endless syntax-permutation `Blocking` items. Instead, either prescribe **one terminating fail-closed architectural boundary** (reject exotic constructs rather than emulating them) or record residual exotic-dialect permutations under `### What Automated State Checks Could Still Miss` (non-blocking) once the authoritative boundary is verified.
+   - **Bounded Final Pass:** When asked to perform a final verification pass at/near the round cap, verify the claimed fixes and zero regressions cleanly; if unresolved architectural trade-offs remain, emit a single concise owner decision instead of opening another open-ended loop.
 
 ## Mandatory Output Format
 

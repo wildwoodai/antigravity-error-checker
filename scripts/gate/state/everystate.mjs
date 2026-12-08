@@ -474,10 +474,90 @@ export function runEverystatePcal(opts = {}) {
 // THE 4 MANDATORY STATE VERIFICATION GUARDS
 // ============================================================================
 
+function realpathNative(p) {
+  return typeof fs.realpathSync.native === 'function'
+    ? fs.realpathSync.native(p)
+    : fs.realpathSync(p);
+}
+
+function lstatOrNull(p) {
+  if (!p) return null;
+  try { return fs.lstatSync(p); }
+  catch { return null; }
+}
+
+function findSymlinkSegment(rootDir, relPosix) {
+  if (!rootDir || !relPosix) return null;
+  const parts = String(relPosix).split('/').filter(Boolean);
+  let cur = rootDir;
+  const walked = [];
+  for (const part of parts) {
+    cur = path.join(cur, part);
+    walked.push(part);
+    const st = lstatOrNull(cur);
+    if (st === null) break;
+    if (st.isSymbolicLink()) return walked.join('/');
+  }
+  return null;
+}
+
+function resolveOwnerDecisionsRulings(projectDir, realProject, explicitDecisions) {
+  if (explicitDecisions !== undefined && explicitDecisions !== null) {
+    if (Array.isArray(explicitDecisions)) return { rulings: explicitDecisions, error: null };
+    if (typeof explicitDecisions === 'object' && Array.isArray(explicitDecisions.rulings)) {
+      return { rulings: explicitDecisions.rulings, error: null };
+    }
+    return { rulings: [], error: null };
+  }
+  if (!projectDir) return { rulings: [], error: null };
+  const decisionsRel = '.qa/master-qa-loop/owner-decisions.json';
+  const decisionsPath = path.resolve(projectDir, '.qa', 'master-qa-loop', 'owner-decisions.json');
+  const symlinkSeg = findSymlinkSegment(projectDir, decisionsRel);
+  if (symlinkSeg) {
+    return { rulings: [], error: `owner-decisions.json must not be a symlink (symlink at ${symlinkSeg})` };
+  }
+  if (lstatOrNull(decisionsPath) === null) {
+    return { rulings: [], error: null };
+  }
+  let realDecisions = null;
+  try {
+    realDecisions = realpathNative(decisionsPath);
+  } catch {
+    return { rulings: [], error: 'owner-decisions.json symlink could not be resolved safely' };
+  }
+  if (realProject) {
+    const rel = path.relative(realProject, realDecisions);
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      return { rulings: [], error: 'owner-decisions.json symlink escapes project root' };
+    }
+  }
+  if (!fs.statSync(realDecisions).isFile()) {
+    return { rulings: [], error: null };
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(realDecisions, 'utf8'));
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.rulings)) {
+      return { rulings: parsed.rulings, error: null };
+    }
+    return { rulings: [], error: null };
+  } catch (err) {
+    return { rulings: [], error: `owner-decisions.json is not valid JSON: ${err.message}` };
+  }
+}
+
 /**
  * Guard A: Owner approval & VERIFICATION.md lock check.
  */
-export function validateVerificationContract({ projectDir, contractPath = 'VERIFICATION.md', lockedPaths = [], ownerApproved = false }) {
+export function validateVerificationContract({
+  projectDir,
+  contractPath = 'VERIFICATION.md',
+  lockedPaths = [],
+  ownerApproved: _ignoredOwnerApproved = false,
+  specId = null,
+  propertyId = null,
+  contractId = null,
+  decisions = null,
+}) {
   const reasons = [];
   const norm = (p) => {
     const raw = String(p || '').trim().replace(/\\/g, '/');
@@ -487,53 +567,189 @@ export function validateVerificationContract({ projectDir, contractPath = 'VERIF
   };
   const targetNorm = norm(contractPath);
   const resolvedProject = projectDir ? path.resolve(projectDir) : null;
-  const absContract = resolvedProject && targetNorm ? path.resolve(resolvedProject, targetNorm) : null;
+  let realProject = null;
+  if (resolvedProject) {
+    try {
+      realProject = realpathNative(resolvedProject);
+    } catch {
+      realProject = resolvedProject;
+    }
+  }
+
+  let effectiveNorm = targetNorm;
+  let effectiveLabel = String(contractPath || 'VERIFICATION.md');
+  let absContract = resolvedProject && effectiveNorm ? path.resolve(resolvedProject, effectiveNorm) : null;
   const relContract = resolvedProject && absContract ? path.relative(resolvedProject, absContract) : null;
-  const contractEscapes = Boolean(
-    !targetNorm
-    || targetNorm === '..'
-    || targetNorm.startsWith('../')
-    || targetNorm.startsWith('/')
+  let contractEscapes = Boolean(
+    !effectiveNorm
+    || effectiveNorm === '..'
+    || effectiveNorm.startsWith('../')
+    || effectiveNorm.startsWith('/')
     || (relContract !== null && (relContract === '..' || relContract.startsWith(`..${path.sep}`) || path.isAbsolute(relContract)))
   );
+
+  // B-8a: When contractPath defaults to 'VERIFICATION.md' and <projectDir>/VERIFICATION.md does not exist,
+  // automatically check <projectDir>/.qa/master-qa-loop/VERIFICATION.md before reporting contract missing.
+  if (!contractEscapes && resolvedProject && effectiveNorm === 'VERIFICATION.md' && lstatOrNull(absContract) === null) {
+    const fallbackNorm = '.qa/master-qa-loop/VERIFICATION.md';
+    const fallbackAbs = path.resolve(resolvedProject, fallbackNorm);
+    if (lstatOrNull(fallbackAbs) !== null || findSymlinkSegment(resolvedProject, fallbackNorm) !== null) {
+      effectiveNorm = fallbackNorm;
+      effectiveLabel = fallbackNorm;
+      absContract = fallbackAbs;
+    }
+  }
 
   let contractExists = false;
   let contractSha256 = null;
   let hasPromises = false;
   let hasTiers = false;
+  let contractIsSymlink = false;
+  let relRealNorm = null;
+
+  const symlinkSeg = !contractEscapes && resolvedProject ? findSymlinkSegment(resolvedProject, effectiveNorm) : null;
+  const absStat = !contractEscapes ? lstatOrNull(absContract) : null;
 
   if (contractEscapes) {
-    reasons.push(`verification contract path escapes project root: ${contractPath}`);
-  } else if (absContract && fs.existsSync(absContract) && fs.statSync(absContract).isFile()) {
-    contractExists = true;
-    contractSha256 = sha256File(absContract);
-    const body = fs.readFileSync(absContract, 'utf8');
-    hasPromises = /catastrophic|invariant|promise|never ship/i.test(body);
-    hasTiers = /risk[- ]tier|quick|standard|deep/i.test(body);
-    if (!hasPromises) reasons.push(`${contractPath} does not declare catastrophic failure promises or invariants`);
-    if (!hasTiers) reasons.push(`${contractPath} does not define risk tiers (Quick/Standard/Deep)`);
+    reasons.push(`verification contract path escapes project root: ${effectiveLabel}`);
+  } else if (absContract && (absStat !== null || symlinkSeg !== null)) {
+    // Reject symlinked VERIFICATION.md and any symlinked ancestor segment inside project root,
+    // AND verify canonical realpath containment before reading.
+    let realContract = null;
+    let symlinkEscapes = false;
+    try {
+      realContract = realpathNative(absContract);
+      if (realProject) {
+        const relReal = path.relative(realProject, realContract);
+        if (
+          !relReal
+          || relReal === '..'
+          || relReal.startsWith(`..${path.sep}`)
+          || path.isAbsolute(relReal)
+        ) {
+          symlinkEscapes = true;
+        } else {
+          relRealNorm = norm(relReal);
+        }
+      } else {
+        relRealNorm = effectiveNorm;
+      }
+    } catch {
+      symlinkEscapes = true;
+    }
+
+    if (symlinkEscapes) {
+      contractEscapes = true;
+      contractIsSymlink = Boolean(symlinkSeg || absStat?.isSymbolicLink());
+      reasons.push(`verification contract symlink escapes project root: ${effectiveLabel}`);
+    } else if (symlinkSeg !== null || absStat?.isSymbolicLink()) {
+      contractIsSymlink = true;
+      reasons.push(`verification contract must not be a symlink (symlink at ${symlinkSeg || effectiveLabel}): ${effectiveLabel}`);
+    } else if (realContract && fs.statSync(realContract).isFile()) {
+      contractExists = true;
+      contractSha256 = sha256File(realContract);
+      const body = fs.readFileSync(realContract, 'utf8');
+      hasPromises = /catastrophic|invariant|promise|never ship/i.test(body);
+      hasTiers = /risk[- ]tier|quick|standard|deep/i.test(body);
+      if (!hasPromises) reasons.push(`${effectiveLabel} does not declare catastrophic failure promises or invariants`);
+      if (!hasTiers) reasons.push(`${effectiveLabel} does not define risk tiers (Quick/Standard/Deep)`);
+    } else {
+      reasons.push(`verification contract missing: ${effectiveLabel}`);
+    }
   } else {
-    reasons.push(`verification contract missing: ${contractPath}`);
+    reasons.push(`verification contract missing: ${effectiveLabel}`);
   }
 
-  const targetLower = targetNorm.toLowerCase();
-  const isLocked = !contractEscapes && Array.isArray(lockedPaths) && lockedPaths.some((lp) => {
-    const n = norm(lp).replace(/\/+$/, '').toLowerCase();
-    return Boolean(n) && (n === targetLower || targetLower.startsWith(`${n}/`));
-  });
+  const matchesLockedPath = (candidate) => {
+    const lower = norm(candidate).toLowerCase();
+    if (!lower || !Array.isArray(lockedPaths)) return false;
+    return lockedPaths.some((lp) => {
+      const n = norm(lp).replace(/\/+$/, '').toLowerCase();
+      return Boolean(n) && (n === lower || lower.startsWith(`${n}/`));
+    });
+  };
+  const effectiveLocked = matchesLockedPath(effectiveNorm);
+  const canonicalLocked = relRealNorm ? matchesLockedPath(relRealNorm) : effectiveLocked;
+  const isLocked = !contractEscapes && !contractIsSymlink && effectiveLocked && canonicalLocked;
   if (!isLocked) {
-    reasons.push(`${contractPath} is not listed in profile.locked_paths`);
+    if (relRealNorm && effectiveLocked && !canonicalLocked) {
+      reasons.push(`canonical verification contract path ${relRealNorm} is not listed in profile.locked_paths`);
+    } else if (!contractEscapes && !contractIsSymlink) {
+      reasons.push(`${effectiveLabel} is not listed in profile.locked_paths`);
+    }
   }
-  if (!ownerApproved) {
-    reasons.push('property/spec lacks explicit owner approval (owner_approved must be true)');
+
+  // Bind owner approval strictly to authoritative owner-decisions.json rulings (committed HEAD in git repos).
+  // Self-attested `owner_approved: true` is NEVER accepted without a matching "confirmed" ruling.
+  let effectiveOwnerApproved = false;
+  let ownerDecision = null;
+  const primaryKeys = [];
+  const addKey = (list, val) => {
+    if (typeof val === 'string' && val.trim() && !list.includes(val.trim())) {
+      list.push(val.trim());
+    }
+  };
+  addKey(primaryKeys, specId);
+  if (typeof propertyId === 'string') addKey(primaryKeys, propertyId);
+  if (Array.isArray(propertyId)) {
+    for (const p of propertyId) addKey(primaryKeys, p);
+  }
+  addKey(primaryKeys, contractId);
+
+  const candidateKeys = [...primaryKeys];
+  if (!contractEscapes && !contractIsSymlink && effectiveNorm) {
+    addKey(candidateKeys, effectiveNorm);
+    if (effectiveNorm === '.qa/master-qa-loop/VERIFICATION.md') {
+      addKey(candidateKeys, 'VERIFICATION.md');
+    }
+  }
+
+  const { rulings, error: decisionsError } = resolveOwnerDecisionsRulings(resolvedProject, realProject, decisions);
+  if (decisionsError) {
+    reasons.push(decisionsError);
+  } else if (candidateKeys.length > 0 && rulings.length > 0) {
+    const latestByKey = new Map();
+    for (const g of rulings) {
+      if (!g || typeof g !== 'object') continue;
+      const rVal = typeof g.ruling === 'string' ? g.ruling.trim().toLowerCase() : '';
+      const normalizedRuling = rVal || '(missing)';
+      for (const field of ['spec_id', 'spec', 'property', 'state', 'id', 'contract', 'contract_id']) {
+        if (typeof g[field] === 'string' && g[field].trim()) {
+          latestByKey.set(g[field].trim(), { ruling: normalizedRuling, reason: g.reason || null, key: g[field].trim() });
+        }
+      }
+    }
+    const matches = candidateKeys.map((k) => latestByKey.get(k)).filter(Boolean);
+    // Reject any ruling other than "confirmed" (including "removed", "spot-check-only", "rejected").
+    const nonConfirmedMatch = matches.find((m) => m.ruling !== 'confirmed');
+    const confirmedMatch = matches.find((m) => m.ruling === 'confirmed');
+    if (nonConfirmedMatch) {
+      ownerDecision = nonConfirmedMatch.ruling;
+      effectiveOwnerApproved = false;
+      reasons.push(
+        `owner-decisions.json ruling for ${nonConfirmedMatch.key} is "${nonConfirmedMatch.ruling}" (only "confirmed" satisfies Guard A)${nonConfirmedMatch.reason ? `: ${nonConfirmedMatch.reason}` : ''}`
+      );
+    } else if (confirmedMatch) {
+      ownerDecision = 'confirmed';
+      effectiveOwnerApproved = true;
+    }
+  }
+
+  if (!decisionsError && !effectiveOwnerApproved && ownerDecision === null) {
+    const keyDesc = primaryKeys.length > 0 ? primaryKeys.join(', ') : effectiveLabel;
+    reasons.push(
+      `property/spec (${keyDesc}) lacks a matching "confirmed" ruling in owner-decisions.json (self-attested owner_approved is not accepted)`
+    );
   }
 
   return {
     ok: reasons.length === 0,
+    contract_path: effectiveNorm || null,
     contract_exists: contractExists,
     contract_sha256: contractSha256,
     contract_locked: isLocked,
-    owner_approved: Boolean(ownerApproved),
+    owner_approved: effectiveOwnerApproved,
+    owner_decision: ownerDecision,
     reasons,
   };
 }
@@ -674,9 +890,16 @@ export function validateTwoWayProof(proof, { requireTraceChecks = false } = {}) 
     return { ok: false, reasons: ['missing two-way proof record (planted fault / bad trace never verified)'] };
   }
 
-  const plantedFaultFailed = Boolean(
-    proof.planted_fault_failed ||
-    (proof.broken_cfg && VIOLATION_EXIT_CODES.has(proof.broken_cfg.exitCode))
+  if (proof.verified === false) {
+    reasons.push('two-way proof explicitly marked verified: false');
+  }
+
+  const brokenCfgExit = proof.broken_cfg?.exitCode;
+  const brokenExit = proof.broken_exit;
+  const plantedFaultFailed = proof.verified !== false && Boolean(
+    proof.planted_fault_failed === true ||
+    (typeof brokenCfgExit === 'number' && Number.isFinite(brokenCfgExit) && brokenCfgExit !== 0) ||
+    (typeof brokenExit === 'number' && Number.isFinite(brokenExit) && brokenExit !== 0)
   );
   if (!plantedFaultFailed) {
     reasons.push('property/spec has never been shown to fail on a planted fault or broken .cfg mutation');
@@ -736,10 +959,20 @@ export function buildStateCheckEntry(input, opts = {}) {
   const tier = Number(input.tier ?? 1);
   if (![1, 2, 2.5].includes(tier)) throw new Error(`state-check tier must be 1, 2, or 2.5 (got ${input.tier})`);
 
-  const rawStatus = String(input.raw_status || input.verdict || '').trim().toLowerCase();
+  const rawStatus = String(input.raw_status || input.status || input.verdict || '').trim().toLowerCase();
   const inputKind = String(input.kind || '').trim().toLowerCase();
   const isPbt = inputKind === 'pbt' || ['ephyra', 'hypothesis', 'fast-check', 'swift-pbt', 'proptest'].includes(tool);
   const isModelOrConform = tool === 'everystate' || tool === 'conform';
+
+  const propertyIds = [];
+  if (typeof input.id === 'string' && input.id.trim()) propertyIds.push(input.id.trim());
+  if (typeof input.property === 'string' && input.property.trim()) propertyIds.push(input.property.trim());
+  if (typeof input.property_id === 'string' && input.property_id.trim()) propertyIds.push(input.property_id.trim());
+  if (Array.isArray(input.properties)) {
+    for (const p of input.properties) {
+      if (typeof p === 'string' && p.trim()) propertyIds.push(p.trim());
+    }
+  }
 
   // Run the 4 guards (NEVER trust caller-supplied `input.contract_check` or `input.locked_paths`)
   const guardContract = opts.verifiedContractCheck || validateVerificationContract({
@@ -747,6 +980,10 @@ export function buildStateCheckEntry(input, opts = {}) {
     contractPath: input.contract_path || 'VERIFICATION.md',
     lockedPaths: Array.isArray(opts.lockedPaths) ? opts.lockedPaths : [],
     ownerApproved: Boolean(input.owner_approved),
+    specId,
+    propertyId: propertyIds.length > 0 ? propertyIds : null,
+    contractId: typeof input.contract_id === 'string' && input.contract_id.trim() ? input.contract_id.trim() : null,
+    decisions: opts.decisions ?? null,
   });
 
   const guardRubric = (isPbt || input.legitimacy_rubric)
@@ -763,8 +1000,8 @@ export function buildStateCheckEntry(input, opts = {}) {
     observed_actions: input.observed_actions,
   } : {
     kind: (tool === 'conform' || inputKind === 'conform') ? 'conform' : 'model',
-    states_explored: input.states_explored,
-    matched_observations: input.matched_observations,
+    states_explored: input.states_explored ?? input.distinct,
+    matched_observations: input.matched_observations ?? input.matched,
     swallowed_exceptions: input.swallowed_exceptions ?? 0,
     required_actions: input.required_actions,
     observed_actions: input.observed_actions,
@@ -818,7 +1055,7 @@ export function buildStateCheckEntry(input, opts = {}) {
     verdict,
     raw_status: rawStatus || null,
     invariant_violated: input.invariant_violated || null,
-    states_explored: input.states_explored ?? null,
+    states_explored: input.states_explored ?? input.distinct ?? null,
     counterexample_trace: input.counterexample_trace || null,
     trace_steps: input.trace_steps ?? null,
     seed: input.seed ?? null,

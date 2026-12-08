@@ -425,6 +425,7 @@ export function cmdRecordState(flags, deps) {
   }, {
     projectDir: run.root,
     lockedPaths: run.paths,
+    decisions: run.project.decisions,
   });
 
   const entry = appendEntry(run.ledgerPath, 'state-check', entryData, deps.now());
@@ -1181,12 +1182,30 @@ export function printUsage(deps) {
   return 0;
 }
 
+export const MQA_BOOLEAN_FLAGS = [
+  'json',
+  'generate',
+  'verify',
+  'help',
+  'draft',
+  'sca',
+  'write-rules',
+  'skip-fixtures',
+  'dismiss',
+  'waive',
+  'no-watch',
+  'cache-assets',
+];
+
 export function main(argv, deps = realDeps) {
   try {
     if (Array.isArray(argv) && argv.length > 0 && (argv[0] === '--help' || argv[0] === '-h' || argv[0] === 'help')) {
       return printUsage(deps);
     }
-    const { positional, flags } = parseArgs(argv);
+    const { positional, flags } = parseArgs(argv, {
+      booleanFlags: MQA_BOOLEAN_FLAGS,
+      rejectDuplicates: true,
+    });
     if (positional.length === 0 && flags.help === true) {
       return printUsage(deps);
     }

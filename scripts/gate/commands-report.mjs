@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { need, only } from './args.mjs';
 import { chainProblems, appendEntry, refuseGateFile, withFileLock, validateTriageFinding } from './ledger.mjs';
 import { QA_DIR, DECISIONS, loadProject } from './project.mjs';
-import { lockProblems, workingReader } from './lock.mjs';
+import { lockProblems, workingReader, verifySkillManifest } from './lock.mjs';
 import { computeBuildId, isUrlArtifact, skillHashes } from './build.mjs';
 import { checkFixtures } from './realworld.mjs';
 import { openRun, requireInit, findRun, anomalyOf, loadWorkingProject } from './run-context.mjs';
@@ -13,6 +14,15 @@ import { fingerprint, findingsFrom, issuesFrom } from './issues.mjs';
 import { renderReport } from './report.mjs';
 import { renderReviewPage } from './review.mjs';
 import { recordUiHelpers } from './ui/index.mjs';
+
+const SCRIPTS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function manifestIntegrityProblems(scriptsDir = SCRIPTS_DIR) {
+  const manifestPath = path.resolve(scriptsDir, '..', 'MANIFEST.sha256');
+  const res = verifySkillManifest(scriptsDir, manifestPath);
+  if (res.ok) return [];
+  return res.problems.map((p) => `Skill manifest integrity: ${p}`);
+}
 
 /** The profile's locked_paths as the working copy gives them, for a project that could not be loaded otherwise. */
 function workingLockedPaths(root) {
@@ -51,7 +61,10 @@ export function computeCheck(run, deps, { skipFixtures = false, baseline = null 
   const fixtures = skipFixtures ? null : checkFixtures(run.project, deps.runFrameAudit);
   const ctx = {
     chain_problems: chainProblems(run.entries),
-    lock_problems: lockProblems({ root: run.root, runDir: run.runDir, lock: init.lock, git: deps.git, init, paths: run.paths }),
+    lock_problems: [
+      ...lockProblems({ root: run.root, runDir: run.runDir, lock: init.lock, git: deps.git, init, paths: run.paths }),
+      ...manifestIntegrityProblems(),
+    ],
     current_build_id: currentBuildId(run),
     artifact_path: run.artifactPath,
     current_skill_hashes: skillHashes(),

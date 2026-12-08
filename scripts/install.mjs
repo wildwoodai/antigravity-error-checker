@@ -37,6 +37,7 @@ const AGENT_FILES = [
 
 const EXCLUDED_DIRS = new Set([
   '.git',
+  '.agents',
   '__pycache__',
   '.qa',
   'node_modules',
@@ -89,11 +90,17 @@ function parseArgs(argv) {
       continue;
     }
     if (arg === '--project') {
-      if (mode && mode !== 'project') {
+      if (mode === 'global') {
         throw new Error('Cannot combine --global and --project');
       }
+      if (mode === 'project') {
+        throw new Error('--project may only be specified once');
+      }
       const next = argv[++i];
-      if (!next || next.startsWith('--')) {
+      if (next === '--global') {
+        throw new Error('Cannot combine --global and --project');
+      }
+      if (!next || !next.trim() || next.startsWith('--')) {
         throw new Error('--project requires a directory path');
       }
       mode = 'project';
@@ -101,8 +108,11 @@ function parseArgs(argv) {
       continue;
     }
     if (arg.startsWith('--project=')) {
-      if (mode && mode !== 'project') {
+      if (mode === 'global') {
         throw new Error('Cannot combine --global and --project');
+      }
+      if (mode === 'project') {
+        throw new Error('--project may only be specified once');
       }
       const val = arg.slice('--project='.length).trim();
       if (!val) throw new Error('--project=<dir> requires a non-empty directory path');
@@ -123,21 +133,153 @@ function shouldSkipEntry(entry) {
   return false;
 }
 
-function copyTree(src, dst) {
+const CASE_INSENSITIVE_FS = process.platform === 'darwin' || process.platform === 'win32';
+
+function realpathNative(targetPath) {
+  return typeof fs.realpathSync.native === 'function'
+    ? fs.realpathSync.native(targetPath)
+    : fs.realpathSync(targetPath);
+}
+
+function lstatOrNull(targetPath) {
+  try {
+    return fs.lstatSync(targetPath);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeForCompare(targetPath) {
+  const resolved = path.resolve(targetPath);
+  return CASE_INSENSITIVE_FS ? resolved.toLowerCase() : resolved;
+}
+
+function canonicalizePath(targetPath, depth = 0) {
+  if (depth > 40) {
+    throw new Error(`Too many levels of symbolic links while resolving "${targetPath}".`);
+  }
+  const resolved = path.resolve(targetPath);
+  const suffix = [];
+  let cur = resolved;
+  while (true) {
+    const st = lstatOrNull(cur);
+    if (st !== null) {
+      if (st.isSymbolicLink()) {
+        try {
+          const realLink = realpathNative(cur);
+          return suffix.length > 0 ? path.join(realLink, ...suffix) : realLink;
+        } catch {
+          // Dangling symlink: resolve link target recursively rather than walking past it.
+          const linkTarget = fs.readlinkSync(cur);
+          const nextAbs = path.resolve(path.dirname(cur), linkTarget);
+          const resolvedTarget = canonicalizePath(nextAbs, depth + 1);
+          return suffix.length > 0 ? path.join(resolvedTarget, ...suffix) : resolvedTarget;
+        }
+      }
+      const realBase = realpathNative(cur);
+      return suffix.length > 0 ? path.join(realBase, ...suffix) : realBase;
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) {
+      return resolved;
+    }
+    suffix.unshift(path.basename(cur));
+    cur = parent;
+  }
+}
+
+function isSubPath(parentDir, childDir) {
+  const normParent = normalizeForCompare(parentDir);
+  const normChild = normalizeForCompare(childDir);
+  const rel = path.relative(normParent, normChild);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+function isSameOrInside(child, parent) {
+  const normParent = normalizeForCompare(parent);
+  const normChild = normalizeForCompare(child);
+  const rel = path.relative(normParent, normChild);
+  return rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel));
+}
+
+function pathsOverlap(a, b) {
+  const realA = canonicalizePath(a);
+  const realB = canonicalizePath(b);
+  return isSameOrInside(realA, realB) || isSameOrInside(realB, realA);
+}
+
+function assertSafeDestination(baseDir, relComponents, expectedLeafName) {
+  const canonBase = canonicalizePath(baseDir);
+  let cursor = canonBase;
+  for (const part of relComponents) {
+    cursor = path.join(cursor, part);
+    const st = lstatOrNull(cursor);
+    if (st && st.isSymbolicLink()) {
+      throw new Error(`Refusing to install through symbolic link: "${cursor}".`);
+    }
+  }
+  const canonDest = canonicalizePath(cursor);
+  if (!isSubPath(canonBase, canonDest)) {
+    throw new Error(
+      `Refusing to install because destination "${canonDest}" escapes target root "${canonBase}".`
+    );
+  }
+  if (expectedLeafName !== null) {
+    const leaf = path.basename(canonDest);
+    const leafMatches = CASE_INSENSITIVE_FS
+      ? leaf.toLowerCase() === expectedLeafName.toLowerCase()
+      : leaf === expectedLeafName;
+    if (!leafMatches) {
+      throw new Error(`Refusing to overwrite unexpected directory: "${canonDest}".`);
+    }
+  }
+  return { canonBase, canonDest };
+}
+
+function safeChmod(targetPath, mode) {
+  try {
+    fs.chmodSync(targetPath, mode);
+  } catch {
+    // Ignore chmod errors on platforms/filesystems that do not support POSIX modes
+  }
+}
+
+function copyTree(src, dst, realRepoRoot, visitedDirs = new Set()) {
+  const realSrc = realpathNative(src);
+  if (!isSameOrInside(realSrc, realRepoRoot)) return;
+  const visitKey = normalizeForCompare(realSrc);
+  if (visitedDirs.has(visitKey)) return;
+  visitedDirs.add(visitKey);
+
   fs.mkdirSync(dst, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
     if (shouldSkipEntry(entry)) continue;
     const from = path.join(src, entry.name);
     const to = path.join(dst, entry.name);
-    if (entry.isDirectory()) {
-      copyTree(from, to);
+    if (entry.isSymbolicLink()) {
+      let realTarget;
+      try {
+        realTarget = realpathNative(from);
+      } catch {
+        // Skip dangling symlinks
+        continue;
+      }
+      if (!isSameOrInside(realTarget, realRepoRoot)) {
+        // Skip symlinks that escape the repository root
+        continue;
+      }
+      const targetStat = fs.statSync(realTarget);
+      if (targetStat.isDirectory()) {
+        copyTree(realTarget, to, realRepoRoot, visitedDirs);
+      } else if (targetStat.isFile()) {
+        fs.copyFileSync(realTarget, to);
+        safeChmod(to, targetStat.mode);
+      }
+    } else if (entry.isDirectory()) {
+      copyTree(from, to, realRepoRoot, visitedDirs);
     } else if (entry.isFile()) {
       fs.copyFileSync(from, to);
-      try {
-        fs.chmodSync(to, fs.statSync(from).mode);
-      } catch {
-        // Ignore chmod errors on platforms/filesystems that do not support POSIX modes
-      }
+      safeChmod(to, fs.statSync(from).mode);
     }
   }
 }
@@ -148,14 +290,6 @@ function rewriteAgentEngineRoot(content, engineRootHint) {
   return content.replaceAll(DEFAULT_HINT, engineRootHint);
 }
 
-function isSamePath(a, b) {
-  try {
-    return fs.existsSync(a) && fs.existsSync(b) && fs.realpathSync(a) === fs.realpathSync(b);
-  } catch {
-    return path.resolve(a) === path.resolve(b);
-  }
-}
-
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
@@ -164,21 +298,45 @@ function main() {
   }
 
   const isProject = opts.mode === 'project';
-  const skillDest = isProject
-    ? path.join(opts.projectDir, '.agents', 'skills', SKILL_NAME)
-    : path.join(os.homedir(), '.gemini', 'config', 'skills', SKILL_NAME);
-  const agentsDest = isProject
-    ? path.join(opts.projectDir, '.agents', 'agents')
-    : path.join(os.homedir(), '.gemini', 'config', 'agents');
+  const realRepoRoot = canonicalizePath(REPO_ROOT);
+  const skillBaseDir = isProject
+    ? opts.projectDir
+    : path.join(os.homedir(), '.gemini', 'config', 'skills');
+  const skillRelComponents = isProject
+    ? ['.agents', 'skills', SKILL_NAME]
+    : [SKILL_NAME];
+  const { canonDest: skillDest } = assertSafeDestination(skillBaseDir, skillRelComponents, SKILL_NAME);
+
+  const agentsBaseDir = isProject
+    ? opts.projectDir
+    : path.join(os.homedir(), '.gemini', 'config');
+  const agentsRelComponents = isProject
+    ? ['.agents', 'agents']
+    : ['agents'];
+  const { canonDest: agentsDest } = assertSafeDestination(agentsBaseDir, agentsRelComponents, 'agents');
+
   const engineRootHint = isProject
     ? '.agents/skills/error-checker'
     : '$HOME/.gemini/config/skills/error-checker';
 
+  // Refuse any equal, ancestor, or descendant overlap between source repo and install destinations
+  // before creating or removing any directories (stops `install.mjs --project .` recursion).
+  if (pathsOverlap(realRepoRoot, skillDest)) {
+    throw new Error(
+      `Refusing to install into overlapping path: source (${realRepoRoot}) overlaps skill destination (${skillDest}). Pass a separate target project directory with --project <dir>.`
+    );
+  }
+  if (pathsOverlap(realRepoRoot, agentsDest)) {
+    throw new Error(
+      `Refusing to install into overlapping path: source (${realRepoRoot}) overlaps agents destination (${agentsDest}). Pass a separate target project directory with --project <dir>.`
+    );
+  }
+
   // Sanity check source repo
   const requiredSources = [
-    path.join(REPO_ROOT, 'SKILL.md'),
-    path.join(REPO_ROOT, 'scripts', 'mqa.mjs'),
-    path.join(REPO_ROOT, 'MANIFEST.sha256'),
+    path.join(realRepoRoot, 'SKILL.md'),
+    path.join(realRepoRoot, 'scripts', 'mqa.mjs'),
+    path.join(realRepoRoot, 'MANIFEST.sha256'),
   ];
   for (const req of requiredSources) {
     if (!fs.existsSync(req)) {
@@ -186,18 +344,27 @@ function main() {
     }
   }
 
-  // 1. Copy skill tree cleanly (guard against installing directly onto REPO_ROOT)
-  if (!isSamePath(REPO_ROOT, skillDest)) {
-    if (fs.existsSync(skillDest)) {
-      fs.rmSync(skillDest, { recursive: true, force: true });
+  // 1. Copy skill tree cleanly
+  const existingSkill = lstatOrNull(skillDest);
+  if (existingSkill !== null) {
+    if (existingSkill.isSymbolicLink()) {
+      throw new Error(`Refusing to overwrite symbolic link: ${skillDest}`);
     }
-    copyTree(REPO_ROOT, skillDest);
+    const leaf = path.basename(skillDest);
+    const leafMatches = CASE_INSENSITIVE_FS
+      ? leaf.toLowerCase() === SKILL_NAME.toLowerCase()
+      : leaf === SKILL_NAME;
+    if (!leafMatches) {
+      throw new Error(`Refusing to overwrite unexpected directory: ${skillDest}`);
+    }
+    fs.rmSync(skillDest, { recursive: true, force: true });
   }
+  copyTree(realRepoRoot, skillDest, realRepoRoot);
 
   for (const rel of EXECUTABLE_FILES) {
     const p = path.join(skillDest, rel);
     if (fs.existsSync(p)) {
-      try { fs.chmodSync(p, 0o755); } catch { /* Windows safe */ }
+      safeChmod(p, 0o755);
     }
   }
 
@@ -205,13 +372,17 @@ function main() {
   fs.mkdirSync(agentsDest, { recursive: true });
   const installedAgents = [];
   for (const fileName of AGENT_FILES) {
-    const srcAgent = path.join(REPO_ROOT, 'agents', fileName);
+    const srcAgent = path.join(realRepoRoot, 'agents', fileName);
     if (!fs.existsSync(srcAgent)) {
       throw new Error(`Missing blind verifier agent file: ${srcAgent}`);
     }
     const raw = fs.readFileSync(srcAgent, 'utf8');
     const rendered = rewriteAgentEngineRoot(raw, engineRootHint);
     const dstAgent = path.join(agentsDest, fileName);
+    const dstStat = lstatOrNull(dstAgent);
+    if (dstStat && dstStat.isSymbolicLink()) {
+      throw new Error(`Refusing to overwrite symbolic link: ${dstAgent}`);
+    }
     fs.writeFileSync(dstAgent, rendered, 'utf8');
     installedAgents.push(dstAgent);
   }

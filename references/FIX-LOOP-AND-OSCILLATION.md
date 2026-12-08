@@ -46,7 +46,8 @@ Query `node "${ERROR_CHECKER_ROOT:-$HOME/.gemini/config/skills/error-checker}/sc
 | **Immediate Auto-Park** | `AMBIGUOUS_SPEC`, `CONFLICTING_REQUIREMENTS`, `HIGH_RISK_CHANGE` (data migration, signing/entitlements, removing visible behavior), `EXTERNAL_DEPENDENCY` (OS permission/hardware), or **2 distinct checker/reviewer rejections** (`CHALLENGED_ORACLE`) | Record `mqa loop-record --kind fix-parked` immediately with `decision_needed` and present clear options to the owner in chat (and via `mqa review-page --out <runDir>/review.html`). |
 | **Failure-Vector Cycle (`OSCILLATION`)** | Exact hash `S_t` of open failure fingerprints repeats (`A -> B -> A` thrash) | Halt alternating patches immediately; inspect Conflict Graph `G_conflict` — either merge coupled causes into one joint fix or park as `OSCILLATION_UNRESOLVED`. |
 | **Stall Guard (`STALLED`)** | 2 consecutive rounds close 0 issues (excluding `newly_visible`) | Stop loop cleanly; report missing instrument or root blocker. |
-| **Budget Cap (`OUT_OF_BUDGET`)** | Default `6` rounds or `12` hours reached | Stop cleanly; print open items and patches ready for review. |
+| **Bug-Class Churn / Red-Team Convergence (`ARCH_PIVOT_REQUIRED`)** | Same bug class (e.g. static regex/lexer/shell-parser bypass) re-opens across `>= 2` consecutive `ec-checker` or `ec-state-auditor` rounds | Stop permutation whack-a-mole immediately; pivot once to a fail-closed architectural boundary or exit cleanly (`NEEDS_YOU` / `OUT_OF_BUDGET`) and ask the user before running additional rounds. |
+| **Budget Cap (`OUT_OF_BUDGET`)** | Configured `maxRounds` (default `3`, CLI fallback `6`, ceiling `10`) across **all** `ec-checker` + `ec-state-auditor` rounds combined, or `12` hours reached | Stop cleanly; print open items, residual blind spots, and patches ready for review, and ask the user before continuing. |
 
 ---
 

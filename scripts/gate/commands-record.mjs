@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { need, needPositiveInt, only } from './args.mjs';
 import { sha256File, hashPath, listFiles } from './hashing.mjs';
 import { appendEntry, validateTriageFinding } from './ledger.mjs';
 import { QA_DIR, lockedPathsProblems } from './project.mjs';
-import { lockedPaths, resolveLock, freeze, workingReader, liveDecisions } from './lock.mjs';
+import { lockedPaths, resolveLock, freeze, workingReader, liveDecisions, verifySkillManifest } from './lock.mjs';
 import { SIGNAL_KINDS } from './signals.mjs';
 import { judgeRecord, rowStatus } from './verdicts.mjs';
 import { computeBuildId, isUrlArtifact, skillHashes } from './build.mjs';
@@ -13,6 +14,8 @@ import { evaluateCells, TELEMETRY_NUMBERS } from './realworld.mjs';
 
 export { validateTriageFinding };
 
+const SCRIPTS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isFile = (p) => fs.existsSync(p) && fs.statSync(p).isFile();
 const hashOrNull = (p) => (isFile(p) ? sha256File(p) : null);
@@ -20,11 +23,20 @@ const hashOrNull = (p) => (isFile(p) ? sha256File(p) : null);
 export function cmdInit(flags, deps) {
   only(flags, 'project', 'run', 'draft', 'build-id', 'tool');
   need(flags, 'project', 'run');
+  if ('draft' in flags && flags.draft !== true) throw new Error('--draft takes no value');
   if ('tool' in flags) need(flags, 'tool');
   const root = path.resolve(flags.project);
   const runDir = path.resolve(flags.run);
   const ledgerPath = path.join(runDir, 'ledger.jsonl');
   if (fs.existsSync(ledgerPath)) throw new Error(`a ledger already exists: ${ledgerPath}. One ledger per build; start a new run folder.`);
+
+  const manifestPath = path.resolve(SCRIPTS_DIR, '..', 'MANIFEST.sha256');
+  const manifestCheck = verifySkillManifest(SCRIPTS_DIR, manifestPath);
+  if (!manifestCheck.ok) {
+    throw new Error(
+      `skill manifest verification failed (${manifestPath}):\n${manifestCheck.problems.map((p) => `  - ${p}`).join('\n')}`
+    );
+  }
 
   const profileText = workingReader(root)('profile.json');
   if (profileText === null) throw new Error(`${QA_DIR}/profile.json is missing`);

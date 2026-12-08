@@ -9,7 +9,7 @@
 
 **Antigravity Error Checker** gives Google Antigravity a cryptographically hash-chained QA gate (`scripts/mqa.mjs`), platform drivers across **Web, macOS, Windows, iOS, and Backend/API/CLI**, a zero-dependency Layer-2 SAST/SCA scanner (`sast-sca-scan.mjs`), a deterministic headless Chrome CDP suite runner (`run-web-suite.mjs`), and **three fresh-context, strictly read-only blind verifier subagents** (`ec-checker`, `ec-patch-reviewer`, `ec-state-auditor`).
 
-> **Prefer a visual Antigravity GUI?** This repository is the standalone headless `/error-checker` skill. If you want an interactive Antigravity visual workspace combining Feature Builder, Optimizer, and Error Checker with one-click decision cards, see the companion GUI plugin: **[Builder Suite for Google Antigravity](https://github.com/wildwoodai/Builder-Suite-for-Google-Antigravity)**.
+> **Prefer a visual Antigravity GUI?** This repository is the standalone headless `/error-checker` skill. If you want an interactive Antigravity visual workspace combining the 4-tool suite (**Feature Builder**, **Optimizer**, **Error Checker**, and **Security Audit**) with one-click decision cards, see the companion GUI plugin: **[Builder Suite for Google Antigravity](https://github.com/wildwoodai/Builder-Suite-for-Google-Antigravity)**.
 
 ---
 
@@ -288,7 +288,7 @@ antigravity-error-checker/
 ## Credits & Companion GUI Plugin
 
 - **Full Research & Tool Attributions:** See [NOTICE](./NOTICE) for complete credits to the upstream researchers, papers, standards bodies, and open-source tools (Anthropic, Cursor, Leslie Lamport / TLA+, Matt Carey / `everystate`, Datadog Labs / `ephyra`, Meta Engineering / ACH, Google DeepMind, FFmpeg, Playwright, Argos CI, BackstopJS, W3C DTCG/WCAG, and platform SDKs).
-- **Companion GUI Plugin:** Want a visual Antigravity workspace combining **1. Feature Builder**, **2. Optimizer**, and **3. Error Checker** with live progress views and one-click decision cards? Check out **[Builder Suite for Google Antigravity](https://github.com/wildwoodai/Builder-Suite-for-Google-Antigravity)**.
+- **Companion GUI Plugin:** Want a visual Antigravity workspace combining the 4-tool suite (**1. Feature Builder**, **2. Optimizer**, **3. Error Checker**, and **4. Security Audit**) with live progress views and one-click decision cards? Check out **[Builder Suite for Google Antigravity](https://github.com/wildwoodai/Builder-Suite-for-Google-Antigravity)**.
 
 ---
 

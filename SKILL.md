@@ -135,7 +135,7 @@ Load [references/FIX-LOOP-AND-OSCILLATION.md](./references/FIX-LOOP-AND-OSCILLAT
    - Apply the winning patch serially via `git apply`, rebuild, verify live with fresh blind `ec-checker`, and query `node "$MQA" loop-status --project "<dir>" --session "<sessionDir>" --max-rounds <N> --json`.
 3. **Attempt Policy, Oscillation & Cap Enforcement:**
    - Enforce 3 tries → fresh-start restart with a **Falsified-Hypothesis Card** (zero raw failed code) → 3 more tries (max `6`), Tabu diff hashes (`REPEAT_BLOCKED`), Failure-Vector Cycle (`S_t`) & Conflict Graph (`G_conflict`) joint merges / `OSCILLATION` halt, and immediate auto-park on `HIGH_RISK_CHANGE` / `AMBIGUOUS_SPEC` / 2 checker rejections (`CHALLENGED_ORACLE`).
-   - Stop cleanly when the configured round cap (default `3`) is reached and ask the user how to proceed on any remaining unresolved causes.
+   - **Hard Round Cap & Anti-Endless-Loop Convergence:** Count **all** fix-and-re-audit cycles (including `ec-checker` and `ec-state-auditor` combined) against the configured `maxRounds` cap (default `3`, range `1–10`). If the same bug class re-opens across `>= 2` consecutive audit rounds (especially static regex/lexer/shell-parser heuristics), stop patching individual permutations — either pivot once to a fail-closed architectural boundary or stop cleanly (`NEEDS_YOU` / `OUT_OF_BUDGET`), summarize the exact trade-offs, and ask the user before running any additional rounds.
 4. **Mandatory "Lock & Learn" Systemic Closure (After Every Verified Fix):**
    ```sh
    node "$MQA" lock-and-learn --project "<dir>" --run "<roundDir>" [--write-rules] --json

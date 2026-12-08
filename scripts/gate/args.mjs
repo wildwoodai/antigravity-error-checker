@@ -1,5 +1,5 @@
-export function parseArgs(argv, { booleanFlags = [] } = {}) {
-  const flags = {};
+export function parseArgs(argv, { booleanFlags = [], rejectDuplicates = false } = {}) {
+  const flags = Object.create(null);
   const positional = [];
   const boolSet = new Set(booleanFlags);
   let endOfFlags = false;
@@ -11,6 +11,9 @@ export function parseArgs(argv, { booleanFlags = [] } = {}) {
     }
     if (!endOfFlags && tok.startsWith('--')) {
       const name = tok.slice(2);
+      if (rejectDuplicates && Object.prototype.hasOwnProperty.call(flags, name)) {
+        throw new Error(`duplicate option --${name}`);
+      }
       const next = argv[i + 1];
       if (!boolSet.has(name) && next !== undefined && !next.startsWith('--')) { flags[name] = next; i++; }
       else flags[name] = true;
