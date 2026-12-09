@@ -54,7 +54,7 @@ flowchart TD
 - **The fixer never grades itself:** Every pass requires cryptographic ledger integrity, deterministic gate checks, and a fresh, non-forked blind `ec-checker` review with zero access to fixer reasoning or `#fixes` chatter.
 - **Zero autonomous `git commit`:** Fixers export unified `.patch` files with SHA-256 digests under `<runDir>/patches/`. Patches are tested via `git apply` and reverted via `git apply -R` on any regression, preserving hardware-signed (e.g., YubiKey SSH/GPG) commit workflows cleanly for the owner.
 - **Strict `model: inherit`:** All three blind verifiers (`ec-checker`, `ec-patch-reviewer`, `ec-state-auditor`), workflow runners, and swarm workers inherit your exact selected model — zero silent downgrades.
-- **Honest verdicts only:** Every check resolves to `working`, `not-working`, `blocked`, `inconclusive`, or `untested`. Clean exits never claim perfection — only: *"Nothing open that these checks can find."*
+- **Honest verdicts & bounded fix loops:** Every check resolves to `working`, `not-working`, `blocked`, `inconclusive`, or `untested` (clean exits claim only *"Nothing open that these checks can find"*). Guarded fix loops are strictly bounded by default (`max 3 rounds`, configurable `1–10`) and pivot architecturally or exit cleanly (`NEEDS_YOU` / `OUT_OF_BUDGET`) if the same bug class re-opens across consecutive rounds instead of looping endlessly.
 - **Zero-orphan headless Chrome lifecycle (macOS/Linux/Windows):** `scripts/drivers/web/cdp-client.mjs` isolates headless browsers in dedicated process groups with synchronous `exit`/`SIGINT`/`SIGTERM`/`SIGHUP` whole-tree cleanup, prefers dedicated headless binaries over `Google Chrome.app` on macOS so LaunchServices never hijacks terminal OAuth flows (`gcloud auth login`, `gh auth login`), and safely reaps stale `PPID === 1` temp profiles across Chrome, Chromium, `chrome-headless-shell`, Edge, and Brave.
 
 ---
@@ -175,7 +175,7 @@ cp ~/.gemini/config/skills/error-checker/agents/ec-*.md ~/.gemini/config/agents/
 
 ### Optional: Antigravity Lifecycle Guard Hook (`hooks/error-checker-guard.py`)
 
-For defense-in-depth during active QA runs, register `hooks/error-checker-guard.py` in your Antigravity `hooks.json`. It starts in safe **`--mode observe`** (logging policy decisions to `hook-observations.jsonl`); switch to **`--mode enforce`** to hard-block direct writes to `.qa/master-qa-loop/*`, `ledger.jsonl`, `MANIFEST.sha256`, `scripts/*`, or autonomous `git commit`/`tag`/`rebase` commands, and prevent premature exit before a terminal gate verdict (with strict anti-infinite-loop guards):
+For defense-in-depth during active QA runs, register `hooks/error-checker-guard.py` in your Antigravity `hooks.json`. It uses fail-closed shell-policy evaluation and starts in safe **`--mode observe`** (logging policy decisions to `hook-observations.jsonl`); switch to **`--mode enforce`** to hard-block direct writes to `.qa/master-qa-loop/*`, `ledger.jsonl`, `MANIFEST.sha256`, `scripts/*`, or autonomous `git commit`/`tag`/`rebase` commands, and prevent premature exit before a terminal gate verdict (with strict anti-infinite-loop guards):
 
 ```json
 {
@@ -251,7 +251,7 @@ Every guardrail, rubric, and algorithm in Error Checker was designed around conc
 ```text
 antigravity-error-checker/
 ├── SKILL.md                           # Standalone headless /error-checker Antigravity skill
-├── MANIFEST.sha256                    # SHA-256 integrity manifest pinning every file in scripts/
+├── MANIFEST.sha256                    # SHA-256 integrity manifest pinning all 51 files in scripts/
 ├── NOTICE                             # Upstream research, tool & open-source attributions
 ├── LICENSE                            # MIT License
 ├── agents/
@@ -279,7 +279,7 @@ antigravity-error-checker/
 │   ├── sast-sca-scan.mjs              # Layer-2 deterministic SAST, secret & optional SCA scanner
 │   ├── lock-and-learn.mjs             # Regression-test audit, diff-rules & AGENTS.md closure tool
 │   ├── gate/                          # Hash-chained ledger, UI contract math, everystate guards, loop control
-│   ├── drivers/                       # Web (CDP), macOS (Swift AX/HID), Windows (UIA3 PS1), iOS (simctl/XCUITest), Backend
+│   ├── drivers/                       # Web (zero-orphan CDP), macOS (Swift AX/HID), Windows (UIA3 PS1), iOS (simctl/XCUITest), Backend
 │   └── detectors/                     # Opt-in 60fps temporal-video-audit.py + macOS AVFoundation Swift helpers
 └── templates/                         # Project QA spec templates & presets (feature-map, design-contract, real-world, etc.)
 ```
