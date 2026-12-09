@@ -55,6 +55,7 @@ flowchart TD
 - **Zero autonomous `git commit`:** Fixers export unified `.patch` files with SHA-256 digests under `<runDir>/patches/`. Patches are tested via `git apply` and reverted via `git apply -R` on any regression, preserving hardware-signed (e.g., YubiKey SSH/GPG) commit workflows cleanly for the owner.
 - **Strict `model: inherit`:** All three blind verifiers (`ec-checker`, `ec-patch-reviewer`, `ec-state-auditor`), workflow runners, and swarm workers inherit your exact selected model — zero silent downgrades.
 - **Honest verdicts only:** Every check resolves to `working`, `not-working`, `blocked`, `inconclusive`, or `untested`. Clean exits never claim perfection — only: *"Nothing open that these checks can find."*
+- **Zero-orphan headless Chrome lifecycle (macOS/Linux/Windows):** `scripts/drivers/web/cdp-client.mjs` isolates headless browsers in dedicated process groups with synchronous `exit`/`SIGINT`/`SIGTERM`/`SIGHUP` whole-tree cleanup, prefers dedicated headless binaries over `Google Chrome.app` on macOS so LaunchServices never hijacks terminal OAuth flows (`gcloud auth login`, `gh auth login`), and safely reaps stale `PPID === 1` temp profiles across Chrome, Chromium, `chrome-headless-shell`, Edge, and Brave.
 
 ---
 

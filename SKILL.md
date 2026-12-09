@@ -144,7 +144,7 @@ Load [references/FIX-LOOP-AND-OSCILLATION.md](./references/FIX-LOOP-AND-OSCILLAT
 
 ### 4. Post-Clean Widening Pass & Final Honest Report
 1. Before declaring `CLEAN`, run **one widening pass**: verify two-sided `known_bad`/`known_good` fixtures (if video-enabled), run planted-fault checks, and execute one unscripted exploratory edge-case sweep; record `mqa loop-record --kind phase` (`{"phase":"widening","complete":true,"found_new":false}`). Any new defect reopens the loop.
-2. Run final cryptographic & gate checks and deliver a concise, honest Markdown report in chat:
+2. Run final cryptographic & gate checks and deliver a crisp, bulleted honest Markdown report in chat (2–4 short top-level summary bullets — verdict, verified fixes, remaining/parked items, next step — followed by exact evidence paths rather than a dense prose paragraph):
    ```sh
    node "$MQA" verify-ledger --run "<finalRoundDir>" --json
    node "$MQA" check --project "<dir>" --run "<finalRoundDir>" --json

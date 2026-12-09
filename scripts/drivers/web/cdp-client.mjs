@@ -13,8 +13,215 @@ import { spawn, spawnSync } from 'node:child_process';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const ORPHAN_PROFILE_RE = /^(?:mqa-chrome-profile-|bs-pdf-chrome-|bs-[a-z0-9_-]*chrome-)/i;
+const activeHeadlessProcs = new Map();
+let exitCleanupInstalled = false;
+
+/** Synchronously terminate a Chrome process and its entire helper/renderer process tree. */
+export function killProcessTreeSync(pid, sig = 'SIGKILL') {
+  if (!Number.isInteger(pid) || pid <= 1) return;
+  if (process.platform === 'win32') {
+    try {
+      spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', timeout: 3000 });
+      return;
+    } catch {
+      // fall through
+    }
+  } else {
+    try {
+      // Negative PID targets the entire process group created via `detached: true`
+      process.kill(-pid, sig);
+      return;
+    } catch {
+      // fall back to direct PID if not a process group leader
+    }
+  }
+  try {
+    process.kill(pid, sig);
+  } catch {
+    // already exited
+  }
+}
+
+function cleanupAllActiveHeadlessSync() {
+  for (const [pid, meta] of Array.from(activeHeadlessProcs.entries())) {
+    killProcessTreeSync(pid, 'SIGKILL');
+    if (meta?.userDataDir) {
+      try {
+        fs.rmSync(meta.userDataDir, { recursive: true, force: true });
+      } catch {
+        // best-effort on exit
+      }
+    }
+    activeHeadlessProcs.delete(pid);
+  }
+}
+
+function installProcessExitCleanup() {
+  if (exitCleanupInstalled) return;
+  exitCleanupInstalled = true;
+  process.on('exit', () => {
+    cleanupAllActiveHeadlessSync();
+  });
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(sig, () => {
+      cleanupAllActiveHeadlessSync();
+      // Preserve default termination behavior if no other signal handler is attached
+      if (process.listenerCount(sig) <= 1) {
+        process.exit(sig === 'SIGINT' ? 130 : sig === 'SIGHUP' ? 129 : 143);
+      }
+    });
+  }
+}
+
+function trackHeadlessProc(pid, userDataDir = '') {
+  if (!Number.isInteger(pid) || pid <= 1) return;
+  installProcessExitCleanup();
+  activeHeadlessProcs.set(pid, { userDataDir: userDataDir || '' });
+}
+
+function untrackHeadlessProc(pid) {
+  if (!Number.isInteger(pid)) return;
+  activeHeadlessProcs.delete(pid);
+}
+
+/**
+ * Safely reap ONLY orphaned (`PPID === 1`) Builder Suite / MQA headless Chrome processes
+ * whose `--user-data-dir` resides inside `os.tmpdir()` with a known temp profile prefix.
+ * Never touches the user's real Chrome window or active child processes (`PPID !== 1`).
+ */
+export function reapOrphanedHeadlessChrome() {
+  if (process.platform === 'win32') return { reapedPids: [], removedDirs: [] };
+  const tmpRoots = new Set();
+  for (const raw of [os.tmpdir(), '/tmp']) {
+    if (!raw) continue;
+    tmpRoots.add(path.resolve(raw));
+    try {
+      tmpRoots.add(fs.realpathSync(raw));
+    } catch {
+      // ignore
+    }
+  }
+  const isInsideTmp = (dirPath) => {
+    if (!dirPath) return false;
+    const resolved = path.resolve(dirPath);
+    for (const root of tmpRoots) {
+      const rel = path.relative(root, resolved);
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+        const topSeg = rel.split(path.sep)[0] || '';
+        if (ORPHAN_PROFILE_RE.test(topSeg)) return true;
+      }
+    }
+    return false;
+  };
+
+  let psOut = '';
+  try {
+    const r = spawnSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8', timeout: 3000 });
+    if (r.status !== 0 || !r.stdout) return { reapedPids: [], removedDirs: [] };
+    psOut = r.stdout;
+  } catch {
+    return { reapedPids: [], removedDirs: [] };
+  }
+
+  const orphanRoots = new Set();
+  const orphanProfileDirs = new Set();
+  const allRows = [];
+  for (const line of psOut.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const m = trimmed.match(/^(\d+)\s+(\d+)\s+(.*)$/);
+    if (!m) continue;
+    const pid = Number(m[1]);
+    const ppid = Number(m[2]);
+    const cmd = m[3];
+    allRows.push({ pid, ppid, cmd });
+    if (ppid !== 1 || activeHeadlessProcs.has(pid)) continue;
+    if (!/(?:Chrome|Chromium|chrome-headless-shell|Microsoft Edge|Brave Browser|msedge|brave)/i.test(cmd)) continue;
+    const udm = cmd.match(/--user-data-dir=([^\s]+)/);
+    if (!udm) continue;
+    const profDir = udm[1];
+    if (isInsideTmp(profDir) && (cmd.includes('--headless') || cmd.includes('chrome-headless-shell') || cmd.includes('--type='))) {
+      orphanRoots.add(pid);
+      orphanProfileDirs.add(profDir);
+    }
+  }
+
+  if (orphanRoots.size === 0) return { reapedPids: [], removedDirs: [] };
+
+  const toKill = new Set(orphanRoots);
+  for (const row of allRows) {
+    if (orphanRoots.has(row.ppid)) {
+      toKill.add(row.pid);
+    } else if (orphanProfileDirs.size > 0) {
+      const udm = row.cmd.match(/--user-data-dir=([^\s]+)/);
+      if (udm && orphanProfileDirs.has(udm[1]) && !activeHeadlessProcs.has(row.pid)) {
+        toKill.add(row.pid);
+      }
+    }
+  }
+
+  const reapedPids = [];
+  for (const pid of toKill) {
+    try {
+      process.kill(pid, 'SIGKILL');
+      reapedPids.push(pid);
+    } catch {
+      // already gone
+    }
+  }
+  const removedDirs = [];
+  for (const dir of orphanProfileDirs) {
+    try {
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+        removedDirs.push(dir);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return { reapedPids, removedDirs };
+}
+
+/** Locate standalone Playwright `chrome-headless-shell` (no macOS `com.google.Chrome` bundle ID). */
+function findPlaywrightHeadlessShell(platform = process.platform) {
+  const cacheRoots =
+    platform === 'darwin'
+      ? [path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright')]
+      : platform === 'linux'
+        ? [path.join(os.homedir(), '.cache', 'ms-playwright')]
+        : [];
+  for (const root of cacheRoots) {
+    if (!fs.existsSync(root)) continue;
+    try {
+      const dirs = fs
+        .readdirSync(root)
+        .filter((d) => d.startsWith('chromium_headless_shell-'))
+        .sort()
+        .reverse();
+      for (const d of dirs) {
+        const base = path.join(root, d);
+        const subdirs =
+          platform === 'darwin'
+            ? ['chrome-headless-shell-mac-arm64', 'chrome-headless-shell-mac-x64', 'chrome-mac']
+            : ['chrome-linux', 'chrome-headless-shell-linux64'];
+        for (const sub of subdirs) {
+          const bin = path.join(base, sub, 'chrome-headless-shell');
+          if (fs.existsSync(bin) && fs.statSync(bin).isFile()) {
+            return { path: bin, channel: 'chrome-headless-shell' };
+          }
+        }
+      }
+    } catch {
+      // ignore unreadable cache
+    }
+  }
+  return null;
+}
+
 /** Candidate browser executables per OS (never contains personal paths). */
-function chromeCandidatePaths(platform = process.platform, env = process.env) {
+function chromeCandidatePaths(platform = process.platform, env = process.env, { preferNonDefaultHeadless = false } = {}) {
   const candidates = [];
   for (const key of ['CHROME_BIN', 'CHROME_PATH', 'PUPPETEER_EXECUTABLE_PATH']) {
     if (env[key] && typeof env[key] === 'string' && env[key].trim()) {
@@ -23,13 +230,26 @@ function chromeCandidatePaths(platform = process.platform, env = process.env) {
   }
 
   if (platform === 'darwin') {
-    candidates.push(
-      { path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', channel: 'chrome' },
-      { path: '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary', channel: 'chrome-canary' },
-      { path: '/Applications/Chromium.app/Contents/MacOS/Chromium', channel: 'chromium' },
-      { path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', channel: 'msedge' },
-      { path: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', channel: 'brave' },
-    );
+    const headlessShell = preferNonDefaultHeadless ? findPlaywrightHeadlessShell(platform) : null;
+    if (headlessShell) candidates.push(headlessShell);
+    if (preferNonDefaultHeadless) {
+      // Prefer Chromium / headless-shell on macOS when running headless so LaunchServices never associates it with com.google.Chrome
+      candidates.push(
+        { path: '/Applications/Chromium.app/Contents/MacOS/Chromium', channel: 'chromium' },
+        { path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', channel: 'chrome' },
+        { path: '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary', channel: 'chrome-canary' },
+        { path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', channel: 'msedge' },
+        { path: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', channel: 'brave' },
+      );
+    } else {
+      candidates.push(
+        { path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', channel: 'chrome' },
+        { path: '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary', channel: 'chrome-canary' },
+        { path: '/Applications/Chromium.app/Contents/MacOS/Chromium', channel: 'chromium' },
+        { path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', channel: 'msedge' },
+        { path: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', channel: 'brave' },
+      );
+    }
   } else if (platform === 'win32') {
     const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean);
     for (const root of roots) {
@@ -56,14 +276,17 @@ function chromeCandidatePaths(platform = process.platform, env = process.env) {
  * Locate an installed Chrome/Chromium executable on the host.
  * Returns `{ path, channel }` or `null`.
  */
-export function findChromeBinary(customPath = null, { platform = process.platform, env = process.env } = {}) {
+export function findChromeBinary(
+  customPath = null,
+  { platform = process.platform, env = process.env, preferNonDefaultHeadless = false } = {},
+) {
   if (customPath) {
     const resolved = path.resolve(customPath);
     if (fs.existsSync(resolved)) return { path: resolved, channel: 'custom' };
     return null;
   }
 
-  for (const cand of chromeCandidatePaths(platform, env)) {
+  for (const cand of chromeCandidatePaths(platform, env, { preferNonDefaultHeadless })) {
     try {
       if (fs.existsSync(cand.path) && fs.statSync(cand.path).isFile()) {
         return cand;
@@ -794,6 +1017,7 @@ export async function launchChromeCdp(options = {}) {
   const {
     chromePath = null,
     headless = true,
+    requireBrandedChrome = false,
     windowSize = { width: 1440, height: 900 },
     hideScrollbars = true,
     noSandbox = process.platform === 'linux',
@@ -801,7 +1025,12 @@ export async function launchChromeCdp(options = {}) {
     startupTimeoutMs = 20000,
   } = options;
 
-  const found = findChromeBinary(chromePath);
+  // Best-effort sweep of any previously orphaned (PPID=1) Builder Suite / MQA headless Chrome processes
+  reapOrphanedHeadlessChrome();
+
+  const found = findChromeBinary(chromePath, {
+    preferNonDefaultHeadless: Boolean(headless && !requireBrandedChrome && process.platform === 'darwin'),
+  });
   if (!found) {
     throw new Error(
       'No local Chrome/Chromium binary found. Install Google Chrome or set CHROME_BIN to a Chrome executable.',
@@ -809,8 +1038,9 @@ export async function launchChromeCdp(options = {}) {
   }
 
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mqa-chrome-profile-'));
+  const isHeadlessShell = found.channel === 'chrome-headless-shell';
   const args = [
-    ...(headless ? ['--headless=new'] : []),
+    ...(headless && !isHeadlessShell ? ['--headless=new'] : []),
     '--remote-debugging-port=0',
     '--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${userDataDir}`,
@@ -837,12 +1067,18 @@ export async function launchChromeCdp(options = {}) {
     'about:blank',
   ];
 
+  // Spawn in its own process group on POSIX so we can atomically kill the entire Chrome helper/renderer tree
   const proc = spawn(found.path, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
-    detached: false,
+    detached: process.platform !== 'win32',
   });
+  trackHeadlessProc(proc.pid, userDataDir);
+  proc.once('exit', () => untrackHeadlessProc(proc.pid));
 
   const stderrRef = { text: '' };
+  proc.on('error', (err) => {
+    stderrRef.text += `\n[spawn error] ${err?.message || err}`;
+  });
   proc.stderr?.on('data', (chunk) => {
     stderrRef.text += chunk.toString('utf8');
     if (stderrRef.text.length > 64000) stderrRef.text = stderrRef.text.slice(-32000);
@@ -864,16 +1100,17 @@ export async function launchChromeCdp(options = {}) {
       session.close();
     }
 
-    if (proc.exitCode === null && !proc.killed) {
+    if (proc.exitCode === null) {
       const exitP = new Promise((res) => proc.once('exit', res));
-      try { proc.kill('SIGTERM'); } catch { /* ignore */ }
+      killProcessTreeSync(proc.pid, 'SIGTERM');
       await Promise.race([exitP, sleep(2500)]);
       if (proc.exitCode === null) {
-        try { proc.kill('SIGKILL'); } catch { /* ignore */ }
+        killProcessTreeSync(proc.pid, 'SIGKILL');
         await Promise.race([exitP, sleep(1500)]);
       }
     }
 
+    untrackHeadlessProc(proc.pid);
     await removeDirWithRetry(userDataDir);
   };
 
@@ -918,12 +1155,16 @@ export async function launchChromeCdp(options = {}) {
 export async function launchPlaywrightAdapter(pwModule, options = {}) {
   const {
     headless = true,
-    channel = 'chrome',
+    // On macOS headless, prefer Playwright's bundled chromium/headless-shell (no com.google.Chrome bundle ID)
+    // unless the caller explicitly requests branded `channel: 'chrome'`.
+    channel = headless && process.platform === 'darwin' ? null : 'chrome',
     viewport = { width: 1440, height: 900 },
     deviceScaleFactor = 2,
     recordVideo = null,
     chromePath = null,
   } = options;
+
+  reapOrphanedHeadlessChrome();
 
   const launchOpts = { headless };
   if (chromePath) launchOpts.executablePath = chromePath;
@@ -938,10 +1179,25 @@ export async function launchPlaywrightAdapter(pwModule, options = {}) {
     browser = await pwModule.chromium.launch(launchOpts);
   }
 
+  const pwPid = typeof browser?.process === 'function' ? browser.process()?.pid : null;
+  if (Number.isInteger(pwPid) && pwPid > 1) {
+    trackHeadlessProc(pwPid, '');
+    browser.once?.('disconnected', () => untrackHeadlessProc(pwPid));
+  }
+
   const contextOpts = { viewport, deviceScaleFactor };
   if (recordVideo) contextOpts.recordVideo = recordVideo;
-  const context = await browser.newContext(contextOpts);
-  const page = await context.newPage();
+  let context;
+  let page;
+  try {
+    context = await browser.newContext(contextOpts);
+    page = await context.newPage();
+  } catch (setupErr) {
+    if (context) await context.close().catch(() => {});
+    await browser.close().catch(() => {});
+    if (Number.isInteger(pwPid) && pwPid > 1) untrackHeadlessProc(pwPid);
+    throw setupErr;
+  }
 
   // Attach CDP session for exact platform fonts & screencast parity
   let cdp = null;
@@ -1226,6 +1482,9 @@ export async function launchPlaywrightAdapter(pwModule, options = {}) {
       closed = true;
       await context.close().catch(() => {});
       await browser.close().catch(() => {});
+      if (Number.isInteger(pwPid) && pwPid > 1) {
+        untrackHeadlessProc(pwPid);
+      }
     },
   };
 
